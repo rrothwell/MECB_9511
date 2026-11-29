@@ -1,0 +1,89 @@
+Name     MECB_ChipSelect_AM9511_APU_16V8 ;
+PartNo   U1 ;
+Date     11/2026 ;
+Revision 01 ;
+Designer Richard ;
+Company  ;
+Assembly MECB AM9511 APU ;
+Location None ;
+Device   g16v8as ;
+
+/* *************************************************************************
+ * MECB AM9511A APU card - address decode + C.E. Harris am9511-6502 glue,
+ * merged into the DigicoolThings MECB 16V8 template style.
+ *
+ * Bus side (MECB, as driven by the MECB 6502 CPU card PLD):
+ *   ecb_iorq = ioaddr & clk ; ecb_rd = cpu_rw & clk ; ecb_wr = !cpu_rw & clk
+ *   i.e. IORQ, RD and WR are only asserted while CLK (PHI2) is high.
+ *
+ * Harris original (for reference):
+ *   RDEN = Q1 + Q2 ; /CLK1 = /CS*RWB ; /WTRG = PHI2*/CS*/RWB
+ *   /RD  = /CS*RWB*RDEN ; /RESET = RESB
+ *
+ * Why the equations differ:
+ *   - MECB has no R/W line, so "read" = rd, "write" = wr (both PHI2-qualified,
+ *     so PHI2 drops out of WTRG).
+ *   - During a RDY stall the CPU repeats the read and IORQ/RD toggle with
+ *     PHI2. The AM9511 must see ONE unbroken RD, so RD is held by Q1+Q2
+ *     while the (frozen) address still decodes to the APU.
+ *   - apu_cs is address-only. The AM9511 does nothing on CS without RD/WR, and
+ *     this gives CS setup well before RD/WR plus CS hold until the address
+ *     changes (same behaviour as Harris' address-decoded CS).
+ *
+ * External parts (unchanged from Harris):
+ *   74HC112 FF1: CLK=clk1, J=VCC, K=GND (set only - CLK1 re-fires on every
+ *                stalled cycle, so J=K=1 toggle wiring must NOT be used),
+ *                /SD=VCC, /RD(clear)=FF2 /Q, Q->q1, /Q->CPU RDY (bodge wire,
+ *                via Schottky diode, cathode to /Q).
+ *   74HC112 FF2: CLK=MECB CLK (falling PHI2), J=FF1 Q, K=FF1 /Q, /SD=VCC,
+ *                /RD(clear)=AM9511 /PAUSE, Q->q2, /Q->FF1 /RD.
+ *   74HC123:     triggered by !wtrg, ~75 ns pulse -> AM9511 /WR.
+ *   AM9511 C/D:  wired straight to MECB A0 (A0=1 command/status, 0 data).
+ *
+ * Inputs follow the template's ECB bus pin sequence where the signal exists;
+ * template pins a14/a12/mreq/a13/a15/a11 are repurposed.
+ * ************************************************************************* */
+
+/* *************** INPUT PINS *********************/
+PIN 1  = a3   ;  /* MECB A3                                   */
+PIN 2  = a4   ;  /* MECB A4                                   */
+PIN 3  = a5   ;  /* MECB A5                                   */
+PIN 4  = a6   ;  /* MECB A6                                   */
+PIN 5  = q1   ;  /* 74HC112 FF1 Q  (pin 5)  - template a14    */
+PIN 6  = !rd  ;  /* MECB /RD                                  */
+PIN 7  = q2   ;  /* 74HC112 FF2 Q  (pin 9)  - template a12    */
+PIN 8  = !iorq;  /* MECB /IORQ                                */
+PIN 9  = clk  ;  /* MECB CLK - not used in equations, kept for template/6809 */
+PIN 11 = !reset; /* MECB /RESET                - template mreq */
+PIN 17 = !wr  ;  /* MECB /WR                                  */
+PIN 19 = a7   ;  /* MECB A7                                   */
+
+/* *************** OUTPUT PINS *********************/
+PIN 12 = apu_reset ; /* AM9511 RESET (active high) - template a13 */
+PIN 13 = clk1      ; /* 74HC112 FF1 CLK (pin 1)    - template a15 */
+PIN 14 = !apu_cs   ; /* AM9511 /CS                 - template cs0 */
+PIN 15 = !apu_rd   ; /* AM9511 /RD                 - template cs1 */
+PIN 16 = !wtrg     ; /* 74HC123 /A trigger         - template cs2 */
+PIN 18 = rden      ; /* RDEN test point (optional) - template a11 */
+
+/* *************** DECODE ******************************
+ * IO offset 0x90-0x97 (A2,A1 not decoded, A0 = C/D):
+ *   IO+$90 data register, IO+$91 command (write) / status (read)
+ */
+apu_sel = a7 & !a6 & !a5 & a4 & !a3 ;
+
+/* Read handshake in progress (internal node, no pin feedback delay) */
+hold = q1 # q2 ;
+
+/* *************** EQUATIONS ***************************/
+apu_cs    = apu_sel ;
+apu_rd    = apu_sel & ((iorq & rd) # hold) ;
+clk1      = !(apu_sel & iorq & rd) ;      /* falling edge sets FF1 -> RDY low */
+wtrg      = apu_sel & iorq & wr ;
+apu_reset = reset ;
+rden      = hold ;
+
+/* Alternative decodes (pick one, matching other cards in the system):
+ * apu_sel = a7 & !a6 & !a5 & a4 &  a3 ;    0x98-0x9F
+ * apu_sel = a7 &  a6 &  a5 & a4 & !a3 ;    0xF0-0xF7 (clashes with Prototype cs2)
+ */

@@ -1,0 +1,30 @@
+GAL16V8
+AM9511MECB
+
+A3     A4     A5     A6     Q1     RD     Q2     IORQ   CLK    GND
+RESET  APURST CLK1   APUCS  APURD  WTRG   WR     RDEN   A7     VCC
+
+; Galette version of MECB_ChipSelect_AM9511_APU_16V8.PLD (same pin-out).
+; RD, IORQ, WR, RESET, APUCS, APURD, WTRG, CLK1 are active-low nets.
+; IO decode 0x90-0x97: A7=1 A6=0 A5=0 A4=1 A3=0. CLK (pin 9) unused.
+
+APURST = /RESET
+
+/CLK1  = /IORQ * /RD * A7 * /A6 * /A5 * A4 * /A3
+
+/WTRG  = /IORQ * /WR * A7 * /A6 * /A5 * A4 * /A3
+
+/APUCS = A7 * /A6 * /A5 * A4 * /A3
+
+/APURD = /IORQ * /RD * A7 * /A6 * /A5 * A4 * /A3
+       + Q1 * A7 * /A6 * /A5 * A4 * /A3
+       + Q2 * A7 * /A6 * /A5 * A4 * /A3
+
+RDEN   = Q1 + Q2
+
+DESCRIPTION
+
+MECB AM9511A APU glue. Merges C. E. Harris am9511-6502 logic with the
+DigicoolThings MECB 16V8 template pin sequence. Requires external 74HC112
+(FF1 J=1 K=0 clocked by CLK1; FF2 clocked by MECB CLK, cleared by /PAUSE)
+and 74HC123 write one-shot triggered by /WTRG.
